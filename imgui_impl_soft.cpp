@@ -2746,6 +2746,16 @@ double ms_since(std::chrono::steady_clock::time_point t)
 // API
 //-------------------------------------------------------------------------------------------------
 
+// ImDrawList::AddCallback(ImDrawCallback_ResetRenderState) asks to reset the render state: nothing
+// to reset here, so the command is skipped. Since 1.92.8 the backend provides the callback in
+// ImGuiPlatformIO (the old constant is obsolete, and gone with IMGUI_DISABLE_OBSOLETE_FUNCTIONS).
+#if IMGUI_VERSION_NUM >= 19280
+static void reset_render_state(const ImDrawList*, const ImDrawCmd*) {}
+static bool is_reset_render_state(ImDrawCallback cb) { return cb == &reset_render_state; }
+#else
+static bool is_reset_render_state(ImDrawCallback cb) { return cb == ImDrawCallback_ResetRenderState; }
+#endif
+
 bool ImGui_ImplSoft_Init(const ImGuiSoftHooks* hooks)
 {
     ImGuiIO& io = ImGui::GetIO();
@@ -2763,6 +2773,9 @@ bool ImGui_ImplSoft_Init(const ImGuiSoftHooks* hooks)
     io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset | ImGuiBackendFlags_RendererHasTextures;
     ImGuiPlatformIO& pio = ImGui::GetPlatformIO();
     pio.Renderer_TextureMaxWidth = pio.Renderer_TextureMaxHeight = 16384;
+#if IMGUI_VERSION_NUM >= 19280
+    pio.DrawCallback_ResetRenderState = &reset_render_state;
+#endif
     return true;
 }
 
@@ -2791,6 +2804,9 @@ void ImGui_ImplSoft_Shutdown()
     g_b = nullptr;
     if (g_pool) { g_pool->stop(); g_pool->~Pool(); mem_free(g_pool); g_pool = nullptr; }
     ImGuiIO& io = ImGui::GetIO();
+#if IMGUI_VERSION_NUM >= 19280
+    ImGui::GetPlatformIO().DrawCallback_ResetRenderState = nullptr;
+#endif
     io.BackendRendererName = nullptr;
     io.BackendRendererUserData = nullptr;
     io.BackendFlags &= ~(ImGuiBackendFlags_RendererHasVtxOffset | ImGuiBackendFlags_RendererHasTextures);
@@ -2989,7 +3005,7 @@ void ImGui_ImplSoft_RenderDrawData(ImDrawData* dd, const ImGuiSoftTarget& tg)
     int total = 0;
     for (const ImDrawList* list : dd->CmdLists) {
         for (const ImDrawCmd& cmd : list->CmdBuffer) {
-            if (cmd.UserCallback == ImDrawCallback_ResetRenderState) continue;
+            if (is_reset_render_state(cmd.UserCallback)) continue;
             CmdInfo& c = b.cmds.push();
             c.list = list;
             c.cmd = &cmd;
